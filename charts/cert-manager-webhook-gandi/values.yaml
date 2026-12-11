@@ -31,6 +31,8 @@ features:
   # -- Disable if your Kubernetes cluster doesn't have API Priority and Fairness enabled.
   # -- It is enabled by default since a while.
   apiPriorityAndFairness: true
+# -- Additional labels to add to the webhook pod
+podLabels: {}
 resources: {}
 nodeSelector: {}
 tolerations: []
