@@ -12,6 +12,8 @@ import (
 	cmmeta "github.com/cert-manager/cert-manager/pkg/apis/meta/v1"
 	"github.com/go-gandi/go-gandi"
 	"github.com/go-gandi/go-gandi/config"
+	"github.com/go-gandi/go-gandi/livedns"
+	"github.com/go-gandi/go-gandi/types"
 	extapi "k8s.io/apiextensions-apiserver/pkg/apis/apiextensions/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -87,6 +89,92 @@ func extractRootAndSubDomain(fqdn string, entry string) (string, string, error) 
 	return domain, strings.Join(append([]string{strings.Trim(entry, ".")}, parts[0:len(parts)-2]...), "."), nil
 }
 
+// liveDNSClient is the subset of the Gandi LiveDNS client used by the solver.
+// It exists so that the TXT record handling can be unit tested with a fake.
+type liveDNSClient interface {
+	GetDomainRecordByNameAndType(fqdn, name, recordtype string) (livedns.DomainRecord, error)
+	CreateDomainRecord(fqdn, name, recordtype string, ttl int, values []string) (types.StandardResponse, error)
+	UpdateDomainRecordByNameAndType(fqdn, name, recordtype string, ttl int, values []string) (types.StandardResponse, error)
+	DeleteDomainRecord(fqdn, name, recordtype string) error
+}
+
+var _ liveDNSClient = (*livedns.LiveDNS)(nil)
+
+// unquoteTXT strips the surrounding double quotes Gandi puts around TXT
+// values, so that quoted and unquoted forms of the same value compare equal.
+func unquoteTXT(v string) string {
+	if len(v) >= 2 && strings.HasPrefix(v, "\"") && strings.HasSuffix(v, "\"") {
+		return v[1 : len(v)-1]
+	}
+	return v
+}
+
+// presentTXT adds key to the TXT RRset of name in zone, keeping any values
+// already there (other ACME challenges for the same name, e.g. apex and
+// wildcard, or other clusters issuing for the same domain). It is idempotent.
+func presentTXT(client liveDNSClient, zone, name, key string) error {
+	record, err := client.GetDomainRecordByNameAndType(zone, name, "TXT")
+	if err != nil {
+		klog.V(6).Infof("There is no entry of TXT matching, creating a new one for %s.%s with value \"%s\"", name, zone, key)
+		if _, err := client.CreateDomainRecord(zone, name, "TXT", GandiMinTtl, []string{key}); err != nil {
+			return fmt.Errorf("unable to create TXT record: %v", err)
+		}
+		return nil
+	}
+
+	for _, v := range record.RrsetValues {
+		if unquoteTXT(v) == unquoteTXT(key) {
+			klog.V(6).Infof("TXT record %s.%s already contains \"%s\", nothing to do", name, zone, key)
+			return nil
+		}
+	}
+
+	values := append(append([]string{}, record.RrsetValues...), key)
+	klog.V(6).Infof("Adding \"%s\" to TXT record %s.%s, values will be %v", key, name, zone, values)
+	if _, err := client.UpdateDomainRecordByNameAndType(zone, name, "TXT", GandiMinTtl, values); err != nil {
+		return fmt.Errorf("unable to update TXT record: %v", err)
+	}
+	return nil
+}
+
+// cleanUpTXT removes only key from the TXT RRset of name in zone. The record
+// is deleted only when no other value remains.
+func cleanUpTXT(client liveDNSClient, zone, name, key string) error {
+	record, err := client.GetDomainRecordByNameAndType(zone, name, "TXT")
+	if err != nil {
+		klog.V(6).Infof("There is no entry of TXT matching, do nothing: %v", err)
+		return nil
+	}
+
+	remaining := make([]string, 0, len(record.RrsetValues))
+	found := false
+	for _, v := range record.RrsetValues {
+		if unquoteTXT(v) == unquoteTXT(key) {
+			found = true
+			continue
+		}
+		remaining = append(remaining, v)
+	}
+
+	if !found {
+		klog.V(6).Infof("TXT record %s.%s does not contain \"%s\", nothing to do", name, zone, key)
+		return nil
+	}
+
+	if len(remaining) == 0 {
+		if err := client.DeleteDomainRecord(zone, name, "TXT"); err != nil {
+			return fmt.Errorf("unable to delete TXT record: %v", err)
+		}
+		return nil
+	}
+
+	klog.V(6).Infof("Removing \"%s\" from TXT record %s.%s, values left: %v", key, name, zone, remaining)
+	if _, err := client.UpdateDomainRecordByNameAndType(zone, name, "TXT", GandiMinTtl, remaining); err != nil {
+		return fmt.Errorf("unable to update TXT record: %v", err)
+	}
+	return nil
+}
+
 // Present is responsible for actually presenting the DNS record with the
 // DNS provider.
 // This method should tolerate being called multiple times with the same value.
@@ -120,23 +208,7 @@ func (c *gandiDNSProviderSolver) Present(ch *v1alpha1.ChallengeRequest) error {
 		return fmt.Errorf("unable to mange provided domain : %v", err)
 	}
 
-	record, err := gandiClient.GetDomainRecordByNameAndType(root, subdomain, "TXT")
-	if err != nil {
-		klog.V(6).Infof("There is no entry of TXT matching, creating a new one for %s with value \"%s\"", subdomain+root, ch.Key)
-		_, err := gandiClient.CreateDomainRecord(root, subdomain, "TXT", GandiMinTtl, []string{ch.Key})
-		if err != nil {
-			return fmt.Errorf("unable to create TXT record: %v", err)
-		}
-	} else {
-		if strings.Join(record.RrsetValues, "") != "\""+ch.Key+"\"" {
-			klog.V(6).Infof("Current record exists for %s value is %s, new value will be \"%s\"", subdomain+root, strings.Join(record.RrsetValues, ""), ch.Key)
-			_, err := gandiClient.UpdateDomainRecordByNameAndType(root, subdomain, "TXT", GandiMinTtl, []string{ch.Key})
-			if err != nil {
-				return fmt.Errorf("unable to update TXT record: %v", err)
-			}
-		}
-	}
-	return nil
+	return presentTXT(gandiClient, root, subdomain, ch.Key)
 }
 
 // CleanUp should delete the relevant TXT record from the DNS provider console.
@@ -172,17 +244,7 @@ func (c *gandiDNSProviderSolver) CleanUp(ch *v1alpha1.ChallengeRequest) error {
 		return fmt.Errorf("unable to mange provided domain : %v", err)
 	}
 
-	_, err = gandiClient.GetDomainRecordByNameAndType(root, subdomain, "TXT")
-	if err != nil {
-		klog.V(6).Infof("There is no entry of TXT matching, do nothing: %v", err)
-	} else {
-		err := gandiClient.DeleteDomainRecord(root, subdomain, "TXT")
-		if err != nil {
-			return fmt.Errorf("unable to delete TXT record: %v", err)
-		}
-	}
-
-	return nil
+	return cleanUpTXT(gandiClient, root, subdomain, ch.Key)
 }
 
 // Initialize will be called when the webhook first starts.

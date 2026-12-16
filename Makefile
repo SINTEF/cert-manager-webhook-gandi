@@ -4,7 +4,7 @@ ARCH ?= $(shell $(GO) env GOARCH)
 
 GO_VERSION := "1.23"
 IMAGE_NAME := "sintef/cert-manager-gandi"
-IMAGE_TAG := "0.4.0"
+IMAGE_TAG := "0.6.1"
 
 OUT := $(shell pwd)/_out
 
@@ -16,7 +16,7 @@ export TEST_ASSET_KUBE_APISERVER=_test/kubebuilder/kube-apiserver
 export TEST_ASSET_KUBECTL=_test/kubebuilder/kubectl
 
 test: _test/kubebuilder
-	$(GO) test -v .
+	$(GO) test -v -tags integration .
 
 _test/kubebuilder:
 	curl -fsSL https://go.kubebuilder.io/test-tools/$(KUBE_VERSION)/$(OS)/$(ARCH) -o kubebuilder-tools.tar.gz
