@@ -3,7 +3,7 @@ OS ?= $(shell $(GO) env GOOS)
 ARCH ?= $(shell $(GO) env GOARCH)
 
 IMAGE_NAME := "ghcr.io/sintef/cert-manager-webhook-gandi"
-IMAGE_TAG := "0.6.1"
+IMAGE_TAG := "0.7.0"
 
 OUT := $(shell pwd)/_out
 
