@@ -140,9 +140,19 @@ Refer to the [CHANGELOG](CHANGELOG.md) file.
 10. Uninstalling cert-manager:
     This is out of scope here. Refer to the official [documentation][cert-manager-uninstall].
 
+## Unit tests
+
+The TXT record handling is covered by unit tests that use a fake Gandi client. They need neither Kubernetes nor a Gandi account:
+
+```shell
+make unit   # go vet ./... && go test ./...
+```
+
 ## Conformance test
 
 Please note that the test is not a typical unit or integration test. Instead it invokes the web hook in a Kubernetes-like environment which asks the web hook to really call the DNS provider (.i.e. Gandi). It attempts to create an `TXT` entry like `cert-manager-dns01-tests.example.com`, verifies the presence of the entry via Google DNS. Finally it removes the entry by calling the cleanup method of web hook.
+
+The conformance test is behind the `integration` build tag; `make test` sets it and downloads the envtest binaries (etcd, kube-apiserver, kubectl) into `bin/`.
 
 As said above, the conformance test is run against the real Gandi API. Therefore you *must* have a Gandi account, a domain and an API key.
 

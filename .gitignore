@@ -26,3 +26,6 @@
 # Make artifacts
 _out
 _test
+
+# envtest binaries (make test)
+/bin/
