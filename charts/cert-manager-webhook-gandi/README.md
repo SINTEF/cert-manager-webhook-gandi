@@ -43,6 +43,7 @@ helm install cert-manager-webhook-gandi cert-manager-webhook-gandi/cert-manager-
 | logLevel | int | `2` | Verbosity of the logs. Set to 6 for verbose logs. |
 | nameOverride | string | `""` | Set to override the name |
 | nodeSelector | object | `{}` |  |
+| podLabels | object | `{}` | Additional labels to add to the webhook pod |
 | resources | object | `{}` |  |
 | service.port | int | `443` | Service port |
 | service.type | string | `"ClusterIP"` | Service type, e.g. ClusterIP, NodePort, LoadBalancer |
