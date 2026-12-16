@@ -21,6 +21,9 @@ jobs:
         with:
           # Keep in step with GO_VERSION in the Dockerfile.
           go-version: "1.27"
+          # The runner's cached 1.27 can lag behind the latest patch release,
+          # and govulncheck checks the standard library of the Go in use.
+          check-latest: true
 
       - run: go vet ./...
       - run: go vet -tags integration ./...
