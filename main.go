@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/cert-manager/cert-manager/pkg/acme/webhook"
 	"github.com/cert-manager/cert-manager/pkg/acme/webhook/apis/acme/v1alpha1"
 	"github.com/cert-manager/cert-manager/pkg/acme/webhook/cmd"
 	cmmeta "github.com/cert-manager/cert-manager/pkg/apis/meta/v1"
@@ -50,6 +51,8 @@ func main() {
 type gandiDNSProviderSolver struct {
 	client *kubernetes.Clientset
 }
+
+var _ webhook.Solver = (*gandiDNSProviderSolver)(nil)
 
 // gandiDNSProviderConfig is a structure that is used to decode into when
 // solving a DNS01 challenge.
