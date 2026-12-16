@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1.3
-ARG GO_VERSION
-FROM --platform=${TARGETPLATFORM} golang:${GO_VERSION}-alpine AS base
+# Go used for the build; CI and the Makefile do not override it.
+ARG GO_VERSION=1.27
+FROM --platform=${BUILDPLATFORM} golang:${GO_VERSION}-alpine AS base
 
 WORKDIR /go/src/cert-manager-webhook-gandi
 COPY go.* .

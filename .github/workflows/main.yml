@@ -7,6 +7,8 @@ on:
       - dev
     tags:
       - "*"
+  # Build (without pushing) on pull requests to check the Dockerfile.
+  pull_request:
 
 env:
   REGISTRY: ghcr.io
@@ -25,12 +27,8 @@ jobs:
       - name: Check out repo
         uses: actions/checkout@v4
 
-      - name: Get versions
-        id: versions
-        run: |
-          echo go_version=$(go mod edit -json | grep -Po '"Go":\s+"([0-9.]+)"' | sed -E 's/.+"([0-9.]+)"/\1/') >> $GITHUB_OUTPUT
-
-      - name: Login to Docker Hub
+      - name: Login to GitHub Container Registry
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v3
         with:
           registry: ${{ env.REGISTRY }}
@@ -51,7 +49,6 @@ jobs:
         with:
           context: ./
           platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: GO_VERSION=${{ steps.versions.outputs.go_version }}
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
